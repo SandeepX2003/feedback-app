@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8" />
+    <title>Feedback - Submit</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        body { font-family: Arial, sans-serif; max-width:800px; margin:40px auto; padding:0 16px; }
+        label { display:block; margin-top:12px; }
+        input, textarea, select { width:100%; padding:8px; margin-top:6px; box-sizing:border-box; }
+        button { margin-top:12px; padding:10px 16px; }
+        .msg { margin-top:12px; color:green; }
+        .error { color:crimson; }
+        nav { margin-bottom:20px; }
+    </style>
+</head>
+<body>
+<nav>
+    <a href="/">Submit Feedback</a> |
+    <a href="/list">View Feedbacks</a>
+</nav>
+
+<h1>Submit Feedback</h1>
+
+<form id="feedbackForm">
+    <label for="name">Name</label>
+    <input id="name" name="name" required maxlength="100" />
+
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" required maxlength="150" />
+
+    <label for="rating">Rating (1-5)</label>
+    <select id="rating" name="rating" required>
+        <option value="">Select</option>
+        <option>1</option>
+        <option>2</option>
+        <option>3</option>
+        <option>4</option>
+        <option selected>5</option>
+    </select>
+
+    <label for="comments">Comments</label>
+    <textarea id="comments" name="comments" rows="4" maxlength="1000"></textarea>
+
+    <button type="submit">Submit</button>
+    <div id="feedbackMsg" class="msg" role="status"></div>
+</form>
+
+<script>
+    document.getElementById('feedbackForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const msgEl = document.getElementById('feedbackMsg');
+      msgEl.classList.remove('error');
+      msgEl.textContent = '';
+
+      const payload = {
+        name: document.getElementById('name').value.trim(),
+        email: document.getElementById('email').value.trim(),
+        rating: parseInt(document.getElementById('rating').value),
+        comments: document.getElementById('comments').value.trim()
+      };
+
+      try {
+        const res = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+
+        if (res.status === 201) {
+          const data = await res.json();
+          msgEl.textContent = 'Feedback submitted — ID: ' + data.id;
+          // optionally clear form
+          document.getElementById('feedbackForm').reset();
+        } else if (res.status === 400) {
+          const err = await res.json();
+          msgEl.classList.add('error');
+          msgEl.textContent = 'Validation error: ' + JSON.stringify(err);
+        } else {
+          const text = await res.text();
+          msgEl.classList.add('error');
+          msgEl.textContent = 'Error: ' + res.status + ' ' + text;
+        }
+      } catch (ex) {
+        msgEl.classList.add('error');
+        msgEl.textContent = 'Network error: ' + ex.message;
+      }
+    });
+</script>
+</body>
+</html>

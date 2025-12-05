@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8" />
+    <title>Feedback - List</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        body { font-family: Arial, sans-serif; max-width:1000px; margin:40px auto; padding:0 16px; }
+        table { width:100%; border-collapse:collapse; margin-top:12px; }
+        th, td { padding:8px; border:1px solid #ddd; text-align:left; vertical-align:top; }
+        th { background:#f4f4f4; }
+        nav { margin-bottom:20px; }
+        .small { font-size:0.9em; color:#666; }
+        .controls { margin-top:12px; }
+        button { padding:6px 10px; margin-right:6px; cursor:pointer; }
+        .msg { margin-top:12px; }
+        .error { color:crimson; }
+        .success { color:green; }
+        .btn-small { padding:4px 8px; font-size:0.9em; }
+        .actions { display:flex; gap:6px; }
+    </style>
+</head>
+<body>
+<nav>
+    <a href="/">Submit Feedback</a> |
+    <a href="/list">View Feedbacks</a>
+</nav>
+
+<h1>Feedbacks</h1>
+<div class="controls">
+    <button id="refreshBtn">Refresh</button>
+    <span id="status" class="msg"></span>
+</div>
+
+<div id="listContainer">
+    <p class="small">Loading...</p>
+</div>
+
+<script>
+    async function loadList() {
+      const container = document.getElementById('listContainer');
+      const status = document.getElementById('status');
+      status.textContent = '';
+      container.innerHTML = '<p class="small">Loading...</p>';
+      try {
+        const res = await fetch('/api/feedback');
+        if (!res.ok) {
+          container.innerHTML = '<p class="error">Error loading: ' + res.status + '</p>';
+          return;
+        }
+        const body = await res.json();
+        let items = [];
+
+        // The API may return a Page object (with content) or an array
+        if (Array.isArray(body)) {
+            items = body;
+        } else if (body && body.content) {
+            items = body.content;
+        } else {
+            items = [];
+        }
+
+        if (items.length === 0) {
+          container.innerHTML = '<p>No feedbacks yet.</p>';
+          return;
+        }
+
+        let html = '<table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Rating</th><th>Comments</th><th>Created At</th><th>Actions</th></tr></thead><tbody>';
+        items.forEach(f => {
+          html += `<tr id="row-${f.id}">
+            <td>${f.id || ''}</td>
+            <td>${escapeHtml(f.name || '')}</td>
+            <td>${escapeHtml(f.email || '')}</td>
+            <td>${f.rating || ''}</td>
+            <td>${escapeHtml(f.comments || '')}</td>
+            <td>${f.createdAt || ''}</td>
+            <td class="actions">
+              <button class="btn-small" onclick="onEdit(${f.id})">Edit</button>
+              <button class="btn-small" onclick="onDelete(${f.id})">Delete</button>
+            </td>
+          </tr>`;
+        });
+        html += '</tbody></table>';
+        container.innerHTML = html;
+      } catch (ex) {
+        container.innerHTML = '<p class="error">Network error: ' + ex.message + '</p>';
+      }
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return text.replace(/[&<>"']/g, function (m) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m]);
+      });
+    }
+
+    async function onDelete(id) {
+      const status = document.getElementById('status');
+      status.textContent = '';
+      if (!confirm('Delete feedback ID ' + id + ' ?')) return;
+      try {
+        const res = await fetch('/api/feedback/' + id, { method: 'DELETE' });
+        if (res.status === 204 || res.status === 200) {
+          status.textContent = 'Deleted ID ' + id;
+          status.className = 'msg success';
+          // remove row from table
+          const row = document.getElementById('row-' + id);
+          if (row) row.remove();
+        } else {
+          const txt = await res.text();
+          status.textContent = 'Delete failed: ' + res.status + ' ' + txt;
+          status.className = 'msg error';
+        }
+      } catch (ex) {
+        status.textContent = 'Network error: ' + ex.message;
+        status.className = 'msg error';
+      }
+    }
+
+    // simple prompt-based edit (quick UI). For a nicer UI we can add a modal later.
+    async function onEdit(id) {
+      const status = document.getElementById('status');
+      status.textContent = '';
+      try {
+        const getRes = await fetch('/api/feedback/' + id);
+        if (!getRes.ok) {
+          status.textContent = 'Cannot load item: ' + getRes.status;
+          status.className = 'msg error';
+          return;
+        }
+        const item = await getRes.json();
+
+        // prompts (keep current values as default)
+        const name = prompt('Name:', item.name || '');
+        if (name === null) return; // cancelled
+
+        const email = prompt('Email:', item.email || '');
+        if (email === null) return;
+
+        const ratingInput = prompt('Rating (1-5):', item.rating || '5');
+        if (ratingInput === null) return;
+        const rating = parseInt(ratingInput);
+        if (isNaN(rating) || rating < 1 || rating > 5) {
+          alert('Invalid rating. Edit cancelled.');
+          return;
+        }
+
+        const comments = prompt('Comments:', item.comments || '');
+        if (comments === null) return;
+
+        const payload = { name: name.trim(), email: email.trim(), rating: rating, comments: comments.trim() };
+
+        const putRes = await fetch('/api/feedback/' + id, {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+
+        if (putRes.ok) {
+          const updated = await putRes.json();
+          status.textContent = 'Updated ID ' + id;
+          status.className = 'msg success';
+          // update row inline without full refresh
+          const row = document.getElementById('row-' + id);
+          if (row) {
+            row.children[1].textContent = updated.name || '';
+            row.children[2].textContent = updated.email || '';
+            row.children[3].textContent = updated.rating || '';
+            row.children[4].textContent = updated.comments || '';
+            row.children[5].textContent = updated.createdAt || '';
+          }
+        } else if (putRes.status === 400) {
+          const err = await putRes.json();
+          status.textContent = 'Validation error: ' + JSON.stringify(err);
+          status.className = 'msg error';
+        } else {
+          const txt = await putRes.text();
+          status.textContent = 'Update failed: ' + putRes.status + ' ' + txt;
+          status.className = 'msg error';
+        }
+      } catch (ex) {
+        status.textContent = 'Network error: ' + ex.message;
+        status.className = 'msg error';
+      }
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', loadList);
+    // load automatically
+    loadList();
+</script>
+</body>
+</html>
